@@ -19,9 +19,14 @@ From the checkout, install into the checkout or into a separate directory.
   # Or, for a separate installation:
   JOBS=8 ./install/install.sh /tmp/er5-sdk
 
-Use a fresh installation directory with a path containing letters, digits,
-underscores, periods, hyphens and slashes. The SDK, compiler sources and
-historical patches come from this repository. The installer works offline,
+The full installation path may use only ASCII letters, digits, and the
+characters `_`, `.`, `-` and `/`. For example, `/tmp/er5-sdk` works.
+Spaces and colons are rejected because the legacy build tools cannot
+reliably handle them. The directory may already exist if it contains
+no previous SDK installation or build files.
+
+The SDK, compiler sources and historical patches come from this
+repository. The installer works offline,
 requires no Wine setup, and writes its log to .epoc-build/install.log in
 the installation directory. JOBS controls the parallel portion of the host
 build. The legacy GCC build runs serially because its makefile can compile
@@ -86,22 +91,37 @@ dedicated prefix:
 Known limitations
 -----------------
 
-* The hardware target tested here is the MARM build and image format.
-  The shipped ARM import libraries are for the rel and deb configurations.
-  UTF-16 resources are covered by the compiler tests. Complete Unicode ARM
-  builds require compatible Unicode CRT objects and import libraries.
-* The original AIF writer and several legacy utilities still use Wine.
-  The Word build exercises native bmconv. The reference tests cover
-  resource compilation, linking and E32 translation.
-* The WINS emulator was reported working under Wine in the original port.
-  It runs an EPOC API layer on x86 and requires applications built for WINS.
-  WINS application compilation with Visual Studio 6 under Wine and changes
-  to emulator resolution remain unverified. The GnuPoc launcher at
-  $EPOCROOT/epoc32/tools/startemul.sh recreates the emulated C: drive.
-  WindEmu [1] was identified as a possible route for emulating the Series
-  5mx itself.
-* Some SDK projects depend on generated assets, particular tutorial DLLs,
-  or components the archive does not supply. See the validation report.
+Most of the work here went into getting MARM builds going. I've checked the
+builds and the files they produce on Linux. The archive comes with ARM
+libraries for rel and deb (release and debug). The resource compiler can
+generate UTF-16 resources.  To build a complete Unicode ARM application you'll
+also need the matching startup objects and import libraries.
+
+You can build the ARM examples without Wine. Even Word's bitmap resources build
+with the native bmconv. The original AIF writer and a few of the other old
+utilities still need Wine. The Boss OPX example is the one build that still
+fails in the ARM release sweep, however it doesnt build on windows with the
+unmodified SDK either. See docs/validation.md for the details.
+
+I got the WINS emulator running under Wine when I first put this SDK
+together. Once you've loaded the SDK environment and set up Wine, you
+can run the launcher like this.
+
+  "$EPOCROOT/epoc32/tools/startemul.sh"
+
+The launcher deletes and recreates the emulated C: drive inside the SDK, so
+save anything you want to keep from it first. I had trouble getting the
+emulator to run at different resolutions. Missing registry entries are my best
+guess. That still needs looking into, along with building WINS applications
+with Visual Studio 6 under Wine. The latest round of testing concentrated on
+ARM.
+
+WINS runs the EPOC API on top of x86 Windows and needs applications built
+specifically for WINS. I'd still like to try WindEmu [1], which emulates the
+Series 5mx itself and could let us test the same ARM binaries we put on the
+machine.
+It might even be possible to add a GDB stub. Bare-metal debugging would
+be a start, and understanding EPOC threads would take more work.
 
 Background
 ----------
@@ -143,8 +163,8 @@ and Bison from the historical MKS lexer and yacc sources, writes ER5
 resources, and accepts the line markers directly.
 
 [1] https://github.com/Treeki/WindEmu
-[2] http://gnupoc.sourceforge.net/
+[2] https://web.archive.org/web/20220928110753/https://gnupoc.sourceforge.net/
 [3] http://www.koeniglich.de/sdk2unix/symbian_sdk_on_unix.html
-[4] http://www.inf.u-szeged.hu/projectdirs/symbian-gcc/dload.php
+[4] https://web.archive.org/web/20170404055228/http://www.inf.u-szeged.hu/projectdirs/symbian-gcc/dload.php
 [5] https://web.archive.org/web/20120516030400/https://www.trevorpounds.com/blog/?p=111
 [6] https://sourceware.org/legacy-ml/binutils/2005-03/msg00180.html

@@ -11,7 +11,8 @@ mkdir -p -- "$destination"
 destination=$(CDPATH='' cd -- "$destination" && pwd -P)
 case "$destination" in
     *[!a-zA-Z0-9_./-]*)
-        echo "The legacy build tools require an installation path using letters, digits, ., _, / or -." >&2
+        echo "Use only ASCII letters, digits, and the characters _, ., - and / in the full installation path." >&2
+        echo "For example, /tmp/er5-sdk works. Spaces and colons are unsupported." >&2
         exit 2
         ;;
 esac
