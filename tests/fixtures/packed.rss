@@ -1,0 +1,5 @@
+/* The first UTF-16 string starts at an odd offset in the resource. */
+STRUCT DATA { BYTE pre=0x12; BUF16 wide="X"; BYTE post=0x34; }
+RESOURCE DATA data { }
+STRUCT LINKS { LINK word_link; LLINK long_link; }
+RESOURCE LINKS links { word_link=data; long_link=data; }

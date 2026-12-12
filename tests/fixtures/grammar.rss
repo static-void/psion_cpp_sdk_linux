@@ -1,0 +1,27 @@
+// Resource identifiers, expression precedence, defaults, and a forward link.
+NAME WORD
+enum Values { EFirst=0x20, ESecond };
+STRUCT SIGNATURE { LONG signature=4; SRLINK self; }
+STRUCT ITEM BYTE { BYTE code; LTEXT text; }
+STRUCT DATA
+    {
+    BYTE lead = 0x7a;
+    WORD flags = 1 + 2 * 3 | 4;
+    LONG delta = -7;
+    LONG legacy_bound = 9999999999;
+    DOUBLE rate = 1.25;
+    LTEXT caption;
+    TEXT16 wide = "yes";
+    LEN BYTE WORD entries[];
+    LEN BYTE STRUCT children[];
+    LLINK link;
+    }
+RESOURCE SIGNATURE signature { }
+RESOURCE DATA data
+    {
+    caption = "tab\t" " and \"quotes\"" <33>;
+    entries = { EFirst, ESecond, 'A', (2+3)*4 };
+    children = { ITEM { code=1; text="first"; }, ITEM { code=2; text="second"; } };
+    link = tail;
+    }
+LOCAL RESOURCE ITEM tail { code=3; text="last"; }

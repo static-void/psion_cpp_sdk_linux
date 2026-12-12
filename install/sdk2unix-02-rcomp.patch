@@ -1,0 +1,1027 @@
+--- sdk2unix-1.9/helpers/rcomp-7.0.1/inc/rcbinstr.h
++++ sdk2unix-1.9/helpers/rcomp-7.0.1/inc/rcbinstr.h
+@@ -20,7 +20,7 @@
+ public:
+ 	RCBinaryStream();
+ 	~RCBinaryStream();
+-	void OpenForAppend(const String& aFileName);
++	void OpenForWrite(const String& aFileName);
+ 	int IsOpen();
+ 	RCBinaryStream& operator<<(char aChar);
+ 	RCBinaryStream& operator<<(char* aCharPtr);
+@@ -83,8 +83,8 @@
+ 		{
+ 	public:
+ 		inline ArrayOfMarks() {}
+-		inline void AppendMark(int aBufferPosition, MarkType aMarkType, unsigned int aOtherData=0xbebebebe) {Add(new Mark(aBufferPosition, aMarkType, aOtherData));}
+-		inline void InsertMark(int aIndex, int aBufferPosition, MarkType aMarkType, unsigned int aOtherData=0xbebebebe) {Add(aIndex, new Mark(aBufferPosition, aMarkType, aOtherData));}
++		inline void AppendMark(int aBufferPosition, MarkType aMarkType, unsigned long long aOtherData=0xbebebebe) {Add(new Mark(aBufferPosition, aMarkType, aOtherData));}
++		inline void InsertMark(int aIndex, int aBufferPosition, MarkType aMarkType, unsigned long long aOtherData=0xbebebebe) {Add(aIndex, new Mark(aBufferPosition, aMarkType, aOtherData));}
+ 		inline void RemoveMark(int aIndex) {Discard(aIndex);}
+ 		inline Mark& MarkAt(int aIndex) const {return *(Mark*)(*this)[aIndex];}
+ 		};
+--- sdk2unix-1.9/helpers/rcomp-7.0.1/inc/rcscan.h
++++ sdk2unix-1.9/helpers/rcomp-7.0.1/inc/rcscan.h
+@@ -3,16 +3,13 @@
+ // Copyright (c) 1997-1999 Symbian Ltd.  All rights reserved.
+ //
+ 
+-#include "fileline.h"
++class FileLineManager;
+ 
+-class rcscan : public yy_scan
+-	{
+-public:
+-	rcscan(const FileLineManager& aFileLineHandler,FILE* aSourceFile);
+-	virtual void yyerror(const char *,...);
+-	int ErrorWasFound() const;
+-	rcscan& operator=(const rcscan&);
+-private:
+-	int iErrorFound;
+-	const FileLineManager& iFileLineHandler;
+-	};
++extern FILE* yyin;
++extern int yylineno;
++extern int yydebug;
++
++int yylex();
++int yyparse();
++int yylex_destroy();
++void yyerror(const char* format, ...);
+--- sdk2unix-1.9/helpers/rcomp-7.0.1/inc/tokens.h
++++ sdk2unix-1.9/helpers/rcomp-7.0.1/inc/tokens.h
+@@ -3,11 +3,4 @@
+ // Copyright (c) 1997-1999 Symbian Ltd.  All rights reserved.
+ //
+ 
+-class StructItem;
+-class SimpleStructItem;
+-class ArrayStructItem;
+-class StructArrayStructItem;
+-class StringArray;
+-class yy_scan;
+-
+ #include "rcomp.hpp"
+--- sdk2unix-1.9/helpers/rcomp-7.0.1/src/Makefile
++++ sdk2unix-1.9/helpers/rcomp-7.0.1/src/Makefile
+@@ -2,10 +2,8 @@
+ # Makefile
+ #
+ 
+-GCC_VERSION=-2.95
+-GCC_VERSION=
+-CFLAGS+=-Wall -gstabs+ -Wno-deprecated
+-CFLAGS+=-I../inc -Iderived
++CFLAGS+=-Wall -Wno-deprecated
++CFLAGS+=-I../inc -I.
+ LFLAGS=
+ DEPS=\
+ 	../inc/array.h \
+@@ -41,7 +39,7 @@
+ 	ccodes.o \
+ 	ctable.o \
+ 	datatype.o \
+-	derived/rcomp.o \
++	rcomp-parser.o \
+ 	errorhan.o \
+ 	fileline.o \
+ 	indextab.o \
+@@ -52,7 +50,7 @@
+ 	nameidma.o \
+ 	numval.o \
+ 	rcbinstr.o \
+-	rcompl_wrap.o \
++	rcomp-lexer.o \
+ 	rcostrm.o \
+ 	rcscan.o \
+ 	rcstack.o \
+@@ -67,13 +65,19 @@
+ all: $(BIN)
+ 
+ $(BIN): $(OBJS) Makefile
+-	g++$(GCC_VERSION) $(LFLAGS) $(OBJS) -o $@ $(LIBS)
++	$(CXX) $(LFLAGS) $(OBJS) -o $@ $(LIBS)
+ 
+-%.o: %.cpp $(DEPS)
+-	g++$(GCC_VERSION) $(CFLAGS) -c $< -o $@
++rcomp-parser.cpp rcomp.hpp &: rcomp.y
++	bison -Werror=conflicts-sr,conflicts-rr --defines=rcomp.hpp -o rcomp-parser.cpp rcomp.y
++
++rcomp-lexer.cpp: rcomp.l rcomp.hpp
++	flex -o $@ $<
++
++%.o: %.cpp $(DEPS) rcomp.hpp
++	$(CXX) $(CFLAGS) -c $< -o $@
+ 
+ %.o: %.c
+-	gcc$(GCC_VERSION) $(CFLAGS) -c $< -o $@
++	$(CC) $(CFLAGS) -c $< -o $@
+ 
+ install: $(BIN)
+ 	install -m 755 $(BIN) $(DESTDIR)/usr/bin
+@@ -82,4 +86,4 @@
+ 	rm -f $(DESTDIR)/usr/bin/$(BIN)
+ 
+ clean:
+-	rm -f $(OBJS) $(BIN) core
++	rm -f $(OBJS) $(BIN) rcomp-parser.cpp rcomp.hpp rcomp-lexer.cpp core
+--- sdk2unix-1.9/helpers/rcomp-7.0.1/src/astring.cpp
++++ sdk2unix-1.9/helpers/rcomp-7.0.1/src/astring.cpp
+@@ -119,9 +119,7 @@
+ 
+ const char * String::GetBuffer() const
+ 	{
+-	assert( iRep != NULL);
+-	assert( iLength > 0);
+-	return iRep;
++	return iRep ? iRep : "";
+ 	}
+ 
+ int String::IsDecNatural() const
+--- sdk2unix-1.9/helpers/rcomp-7.0.1/src/indextab.cpp
++++ sdk2unix-1.9/helpers/rcomp-7.0.1/src/indextab.cpp
+@@ -30,7 +30,11 @@
+ 
+ void IndexTableItem::SetOffset(unsigned long aOffsetToSet)
+ 	{
+-	assert(aOffsetToSet <= 0xFFFF);
++	if (aOffsetToSet > 0xffff)
++		{
++		std::cerr << "Resource data exceeds the ER5 16-bit offset limit." << std::endl;
++		exit(1);
++		}
+ 	
+ 	iOffset[0] = char(aOffsetToSet & 0xFF);
+ 	iOffset[1] = char((aOffsetToSet & 0xFF00)>>8);
+@@ -69,7 +73,11 @@
+ 
+ void IndexTable::SetIndexOffset(unsigned long aOffsetToSet)
+ 	{
+-	assert(aOffsetToSet <= 0xFFFF);
++	if (aOffsetToSet > 0xffff)
++		{
++		std::cerr << "Resource data exceeds the ER5 16-bit offset limit." << std::endl;
++		exit(1);
++		}
+ 	
+ 	iOffset[0] = char(aOffsetToSet & 0xFF);
+ 	iOffset[1] = char((aOffsetToSet & 0xFF00)>>8);
+@@ -99,9 +107,6 @@
+ 
+ RCBinaryStream & operator<< ( RCBinaryStream & os, const IndexTable & o)
+ 	{
+-	if ( o.Size() == 0)
+-		return os;
+-		
+ 	IndexTableIterator next( o);
+ 	IndexTableItem * p;
+ 	
+--- sdk2unix-1.9/helpers/rcomp-7.0.1/src/main.cpp
++++ sdk2unix-1.9/helpers/rcomp-7.0.1/src/main.cpp
+@@ -44,79 +44,33 @@
+ 		}
+ 	}
+ 
+-void WriteBitArrayOfResourcesContainingCompressedUnicode(RCBinaryStream& aRSC, const IndexTable& aIndex)
++void WriteResourceFile(RCBinaryStream& aRSC, IndexTable& aIndex, LinkArray& aLinks)
+ 	{
+-	IndexTableIterator next(aIndex);
+-	unsigned char bitBuffer = 0;
+-	int numberOfBitsInBuffer = 0;
+-	for (;;)
+-		{
+-		IndexTableItem* const p = next();
+-		if (p == NULL)
+-			{
+-			if (numberOfBitsInBuffer > 0)
+-				{
+-				aRSC.Write(&bitBuffer, 1);
+-				}
+-			break;
+-			}
+-		if (p->Resource().ContainsCompressedUnicode())
+-			{
+-			bitBuffer |= (1 << numberOfBitsInBuffer);
+-			}
+-		++numberOfBitsInBuffer;
+-		if (numberOfBitsInBuffer == 8)
+-			{
+-			aRSC.Write(&bitBuffer, 1);
+-			bitBuffer = 0;
+-			numberOfBitsInBuffer = 0;
+-			}
+-		}
+-	}
++	// ER5 starts with two WORDs: the index offset and its size in bytes.
++	aRSC << NumericValue(0, L_WORD) << NumericValue(0, L_WORD);
+ 
+-void WriteBinaryResourceData(RCBinaryStream& aRSC, IndexTable& aIndex, int& aSizeOfLargestResourceWhenUncompressed)
+-	{
++	int largestResource = 0;
+ 	IndexTableIterator next(aIndex);
+-	IndexTableItem * p;
+-	while( ( p = next() ) != NULL)
++	while (IndexTableItem* item = next())
+ 		{
+-		p->SetOffset(aRSC.GetPosition()); // record start of this resource in the index
+-		p->Resource().StreamOut(aRSC, aSizeOfLargestResourceWhenUncompressed); // write out binary form of resource
++		item->SetOffset(aRSC.GetPosition());
++		item->Resource().StreamOut(aRSC, largestResource);
+ 		}
+-	}
+ 
+-void WriteResourceFile(RCBinaryStream& aRSC, IndexTable& aIndex, LinkArray& aLinks, bool aThirdUidIsOffset)
+-	{
+-	char flags=0;
+-	if (aThirdUidIsOffset)
+-		{
+-		flags|=0x01;
+-		}
+-	aRSC << flags; // these flags are to be used only by a dictionary-compressing program rather than to be used directly by Bafl when reading non-dictionary-compressed resource files (as output by Rcomp)
+-	const int positionToOverWriteFrom=aRSC.GetPosition();
+-	NumericValue twoByteSizeOfLargestResourceWhenUncompressed(L_WORD);
+-	aRSC << twoByteSizeOfLargestResourceWhenUncompressed;
+-	WriteBitArrayOfResourcesContainingCompressedUnicode(aRSC, aIndex); // simply makes space for the bit-array without writing anything sensible in it (as we don't yet know which resources will contain compressed Unicode)
+-	int sizeOfLargestResourceWhenUncompressed=0;
+-	WriteBinaryResourceData(aRSC, aIndex, sizeOfLargestResourceWhenUncompressed);
+-	aIndex.SetIndexOffset(aRSC.GetPosition());
+-	aRSC << aIndex;
+-	aRSC.SetPosition(positionToOverWriteFrom);
+-	twoByteSizeOfLargestResourceWhenUncompressed=sizeOfLargestResourceWhenUncompressed;
+-	aRSC << twoByteSizeOfLargestResourceWhenUncompressed;
+-	WriteBitArrayOfResourcesContainingCompressedUnicode(aRSC, aIndex); // overwrites the bit array with correct data
+-	aLinks.OverwriteLinks(aRSC); // this jumps about all over the place, overwriting anywhere where there is a LINK or LLINK
++	const unsigned long indexOffset = aRSC.GetPosition();
++	aIndex.SetIndexOffset(indexOffset);
++	aRSC << aIndex; // includes a final entry equal to the index offset
++	const unsigned long indexSize = aRSC.GetPosition() - indexOffset;
+ 
+-	if(verbose) 
+-		{
+-		MOFF; std::cout << aIndex; std::cout << std::endl; MON;
+-		}
++	aRSC.SetPosition(0);
++	aRSC << NumericValue(indexOffset, L_WORD) << NumericValue(indexSize, L_WORD);
++	aLinks.OverwriteLinks(aRSC);
+ 	}
+ 
+ void OutputHelp()
+ 	{
+ 	std::cerr << "Resource compiler version " << version << " (C) 1997-2001 Symbian Ltd." << std::endl;
+-	std::cerr << "Usage: rcomp [-vpu] [-oRSCFile] [-{uid2,uid3}] [-hHeaderFile] [-sSourceFile] [-iBaseInputFileName]" << std::endl;
++	std::cerr << "Usage: rcomp [-vpu] [-oRSCFile] [-hHeaderFile] [-sSourceFile] [-iBaseInputFileName]" << std::endl;
+ 	std::cerr << "\tv" << "\tverbose" << std::endl;
+ 	std::cerr << "\tp" << "\tParser debugging" << std::endl;
+ 	std::cerr << std::endl;
+@@ -142,8 +96,6 @@
+ 	String			BasePath;
+ 	String			SourceFileName;
+ 	FILE *			pSourceFile;
+-	char			defaultUidsParameter[]="0 * ";
+-	char*			uidsParameter=defaultUidsParameter;
+ 	if(argc<=1)
+ 		{
+ 		OutputHelp();
+@@ -201,26 +153,6 @@
+ 					continue;
+ 					}
+ 
+-				if(* settings == '{')
+-					{
+-					uidsParameter = settings + 1;
+-					char* temp = strchr(uidsParameter, ',');
+-					if ((temp == NULL) || (temp == uidsParameter) || (strchr(temp + 1, ',') != NULL)) // check that there is *one* comma in this parameter (no more and no less), and that it is not the first thing immediately after the '{'
+-						{
+-						OutputHelp();
+-						exit(-1);
+-						}
+-					*temp = ' ';
+-					temp = strchr(uidsParameter, '}');
+-					if ((temp == NULL) || (temp[1] != '\0'))
+-						{
+-						OutputHelp();
+-						exit(-1);
+-						}
+-					*temp = ' ';
+-					continue;
+-					}
+-
+ 				if(strchr(settings, 'u') || strchr(settings, 'U') )
+ 					{
+ 					SourceCharacterSet = String::CP1252;
+@@ -254,6 +186,7 @@
+ 		exit(-4);
+ 
+ 	pG->FileLineHandler.SetPath(BasePath);
++	pG->FileLineHandler.SetBase(InputBaseName, 0);
+ 
+ 	int ret=ParseSourceFile(pSourceFile, pParam);
+ 	fclose(pSourceFile);
+@@ -267,56 +200,14 @@
+ 
+ 	if(DataOutputFileName.Length() != 0)
+ 		{
+-		const char* uidcrcTool = "uidcrc";
+-		
+-		char uidcrcUIDs[3][100];
+-		strcpy (uidcrcUIDs[0], "0x101f4a6b");
+-		strcpy (uidcrcUIDs[1], strtok (uidsParameter, " "));
+-		strcpy (uidcrcUIDs[2], strtok (NULL, " "));
+-
+-		bool thirdUidIsOffset=false;
+-		char* const temp = strchr(uidcrcUIDs[2], '*');		
+-		if (temp != NULL)
+-			{
+-			thirdUidIsOffset=true;
+-			char fakeUid[20];
+-			const unsigned int idOfAnyResource = CurrentId; // *must* be unsigned so that when we right-shift it, the top bit doesn't get propagated if its set (i.e. "negative")
+-			sprintf(fakeUid, "0x%08x", idOfAnyResource >> 12); // use the 20 bits derived from the resource file's NAME as the 3rd UID
+-			strcpy (uidcrcUIDs[2], fakeUid);
+-			}
+-
+-		if (verbose)
+-			{
+-			MOFF; std::cout << uidcrcTool << " " << uidcrcUIDs[0] << " " << uidcrcUIDs[1] << " " << uidcrcUIDs[2] << " " << DataOutputFileName.GetBuffer(); std::cout << std::endl; MON;
+-			}
+-
+-		char uidcrc_params[256];
+-		const int ret = snprintf(uidcrc_params,
+-					 sizeof(uidcrc_params),
+-					 "%s %s %s %s %s",
+-					 uidcrcTool,
+-					 uidcrcUIDs[0],
+-					 uidcrcUIDs[1],
+-					 uidcrcUIDs[2],
+-					 DataOutputFileName.GetBuffer());
+-		if(ret <= 0) {
+-			std::cerr << "Failed to write UIDs to " << DataOutputFileName << std::endl;
+-			exit(ret);
+-		}
+-		const int error = system(uidcrc_params);
+-		if(error != 0)
+-			{
+-			std::cerr << "Failed to write UIDs to " << DataOutputFileName << std::endl;
+-			exit(error);
+-			}
+ 		RCBinaryStream RSCStream;
+-		RSCStream.OpenForAppend(DataOutputFileName);
++		RSCStream.OpenForWrite(DataOutputFileName);
+ 		if(! RSCStream.IsOpen())
+ 			{
+ 			std::cerr << "Failed to open " << DataOutputFileName << std::endl;
+ 			exit(-2);
+ 			}
+-		WriteResourceFile(RSCStream, pG->Index, pG->Links, thirdUidIsOffset);
++		WriteResourceFile(RSCStream, pG->Index, pG->Links);
+ 		}
+ 	
+ 	if(HeaderOutputFileName.Length() != 0)
+--- sdk2unix-1.9/helpers/rcomp-7.0.1/src/numval.cpp
++++ sdk2unix-1.9/helpers/rcomp-7.0.1/src/numval.cpp
+@@ -6,6 +6,7 @@
+ #include <assert.h>
+ #include <string.h>
+ #include <ctype.h>
++#include <stdint.h>
+ #if __GNUC__ >= 3
+ #include <sstream>
+ #else
+@@ -14,8 +15,7 @@
+ #include "astring.h"
+ #include "numval.h"
+ #include "structst.h"
+-#include "rcompl.hpp"
+-#include "rcomp.hpp"
++#include "tokens.h"
+ #include "mem.h"
+ #include "errorhan.h"
+ #include "rcbinstr.h"
+@@ -141,10 +141,10 @@
+ 
+ void NumericValue::ConvertToNatural( const String & Source)
+ 	{
+-	unsigned long	LongValue = 0;
+-	
+-	assert( sizeof( unsigned long) >= 4);	// Assume that LongValue can hold at least 2^32 - 1.
+-	
++	// The ER5 compiler accumulates digits modulo 2^32 before checking
++	// the range of the destination type. SDK resources rely on the wrap.
++	uint32_t LongValue = 0;
++
+ 	const char *	pSourceChar = Source.iRep;
+ 	int	bLeadingHyphen = 0;
+ 	int	bHexNumber = 0;
+--- sdk2unix-1.9/helpers/rcomp-7.0.1/src/rcbinstr.cpp
++++ sdk2unix-1.9/helpers/rcomp-7.0.1/src/rcbinstr.cpp
+@@ -27,11 +27,10 @@
+ 		}
+ 	}
+ 
+-void RCBinaryStream::OpenForAppend(const String& FileName)
++void RCBinaryStream::OpenForWrite(const String& FileName)
+ 	{
+ 	assert( !IsOpen());
+-	//iOs.open( FileName.GetBuffer(), std::ios::out | std::ios::binary | std::ios::ate);
+-	iOs.open( FileName.GetBuffer(), std::ios::out | std::ios::in | std::ios::binary | std::ios::ate);
++	iOs.open( FileName.GetBuffer(), std::ios::out | std::ios::binary | std::ios::trunc);
+ 	}
+ 
+ int RCBinaryStream::IsOpen()
+--- sdk2unix-1.9/helpers/rcomp-7.0.1/src/rcomp.l
++++ sdk2unix-1.9/helpers/rcomp-7.0.1/src/rcomp.l
+@@ -1,3 +1,5 @@
++%option noyywrap yylineno nounput noinput nodefault
++
+ %{
+ // RCOMPL.CPP
+ // Generated from RCOMP.L
+@@ -7,24 +9,33 @@
+ 
+ #include <limits.h>
+ #include "structst.h"
+-#include "rcompl.hpp"
++#include "rcscan.h"
+ #include "rcomp.hpp"
+ #include "fileline.h"
+ 
+-#define VALUE_LEN   1024	// must match sizeof(YYSTYPE.Value)
+-char buf[VALUE_LEN];
+-char * pCh;
++static char buf[sizeof(yylval.Value)];
++
++static char* pCh;
+ #define CHECK_APPEND(x)	\
+-    if (pCh-buf==VALUE_LEN-1) { yyerror("string too long - %c ignored", (x)); } else {*pCh++ = (x); }
++    if (pCh-buf==sizeof(buf)-1) { yyerror("string too long - %c ignored", (x)); } else {*pCh++ = (x); }
+ 
+-int isCharLiteral;
++static int isCharLiteral;
++static int beforeComment;
+ 
+-YYSTYPE yylval;
++static int ValueToken(int token, const char* text)
++    {
++    if (strlen(text) >= sizeof(yylval.Value))
++        {
++        yyerror("token too long");
++        return YYUNDEF;
++        }
++    strcpy(yylval.Value, text);
++    return token;
++    }
+ 
+ extern String		InputBaseName;
+ extern FileLineManager* pFileLineHandler;
+-extern int*		pCurrentLineNumber;
+-char RealLineNumber[200];
++
+ 
+ %}
+     
+@@ -36,92 +47,84 @@
+ AlphanumUscore {Alphanumeric}|_
+ HexChar [A-Fa-f0-9]
+ ExpChar [eE]
+-FileNameChar [^"]
+-
+ 
+-%s string_rules	/* Rule set for string literals.								*/
+-				/* n.b. Exclusive rule sets i.e. %x are available in MKS only	*/
+-				/* so they are not used here; hence all the <0>'s.              */
+-				
+-%s file_line_rules	/* Rule set for file_line_directive.*/
+ 
+-%s cpp_comment	/* C++ comment to end of line */
+-%s c_comment	/* C comment */
++%x string_rules cpp_comment c_comment name_value
+ 
+ %%
+ 
+ 
+-/* Translations section */
+-/* ==================== */
++ /* Translations section */
++ /* ==================== */
+ 
+-/*******************************************/
+-/* Main keywords                           */
+-/*******************************************/
+-<0>STRUCT				return L_STRUCT;
+-<0>RESOURCE				return L_RESOURCE;
+-<0>NAME					return L_NAME;
+-<0>CHARACTER_SET			return L_CHARACTER_SET;
+-<0>OFFSET				return L_OFFSET;
+-<0>SYSTEM				return L_SYSTEM;
+-<0>GLOBAL				return L_GLOBAL;
+-<0>LOCAL				return L_LOCAL;
+-<0>ENUM					return L_ENUM;
+-<0>enum					return L_ENUM;
+-
+-
+-/*******************************************/
+-/* Types                                   */
+-/*******************************************/
+-<0>BUF					return L_BUF;
+-<0>BUF8					return L_BUF8;
+-<0>BUF16				return L_BUF16;
+-<0>WORD					return L_WORD;
+-<0>BYTE					return L_BYTE;
+-<0>LONG					return L_LONG;
+-<0>DOUBLE				return L_DOUBLE;
+-<0>TEXT					return L_TEXT;
+-<0>LTEXT				return L_LTEXT;
+-<0>TEXT8				return L_TEXT8;
+-<0>LTEXT8				return L_LTEXT8;
+-<0>TEXT16				return L_TEXT16;
+-<0>LTEXT16				return L_LTEXT16;
+-<0>LINK					return L_LINK;
+-<0>LLINK				return L_LLINK;
+-<0>SRLINK				return L_SRLINK;
+-
+-
+-/*******************************************/
+-/* Others                                  */
+-/*******************************************/
+-<0>LEN					return L_LEN;
+-
+-
+-/*******************************************/
+-/* String & character literals             */
+-/*******************************************/
+-<0>\"					{ BEGIN(string_rules); pCh = buf; isCharLiteral=0; }
+-<0>'					{ BEGIN(string_rules); pCh = buf; isCharLiteral=1; }
++ /*******************************************/
++ /* Main keywords                           */
++ /*******************************************/
++<INITIAL>STRUCT				return L_STRUCT;
++<INITIAL>RESOURCE				return L_RESOURCE;
++<INITIAL>NAME					{ BEGIN(name_value); return L_NAME; }
++<INITIAL>CHARACTER_SET			return L_CHARACTER_SET;
++<INITIAL>OFFSET				return L_OFFSET;
++<INITIAL>SYSTEM				return L_SYSTEM;
++<INITIAL>GLOBAL				return L_GLOBAL;
++<INITIAL>LOCAL				return L_LOCAL;
++<INITIAL>ENUM					return L_ENUM;
++<INITIAL>enum					return L_ENUM;
++
++
++ /*******************************************/
++ /* Types                                   */
++ /*******************************************/
++<INITIAL>BUF					return L_BUF;
++<INITIAL>BUF8					return L_BUF8;
++<INITIAL>BUF16				return L_BUF16;
++<INITIAL>WORD					return L_WORD;
++<INITIAL>BYTE					return L_BYTE;
++<INITIAL>LONG					return L_LONG;
++<INITIAL>DOUBLE				return L_DOUBLE;
++<INITIAL>TEXT					return L_TEXT;
++<INITIAL>LTEXT				return L_LTEXT;
++<INITIAL>TEXT8				return L_TEXT8;
++<INITIAL>LTEXT8				return L_LTEXT8;
++<INITIAL>TEXT16				return L_TEXT16;
++<INITIAL>LTEXT16				return L_LTEXT16;
++<INITIAL>LINK					return L_LINK;
++<INITIAL>LLINK				return L_LLINK;
++<INITIAL>SRLINK				return L_SRLINK;
++
++
++ /*******************************************/
++ /* Others                                  */
++ /*******************************************/
++<INITIAL>LEN					return L_LEN;
++
++
++ /*******************************************/
++ /* String & character literals             */
++ /*******************************************/
++<INITIAL>\"					{ BEGIN(string_rules); pCh = buf; isCharLiteral=0; }
++<INITIAL>'					{ BEGIN(string_rules); pCh = buf; isCharLiteral=1; }
+ 
+-/* Escaped single- and double-quotes.*/
++ /* Escaped single- and double-quotes.*/
+ <string_rules>\\\"		{ CHECK_APPEND('"'); }
+-<string_rules>\\'		{ CHECK_APPEND('\''); };
++<string_rules>\\'		{ CHECK_APPEND('\''); }
+ 
+-/* Convert escaped character into corresponding actual character e.g. \t to tab. */
++ /* Convert escaped character into corresponding actual character e.g. \t to tab. */
+ <string_rules>\\[rbfntv]	{ CHECK_APPEND( * ( strchr("\rr\bb\ff\nn\tt\vv\aa", yytext[1])-1));}
+ 
+-/* Escaped backslash */
++ /* Escaped backslash */
+ <string_rules>\\\\			{ CHECK_APPEND('\\'); }
+ 
+-<string_rules>\\\n			/* Escaped newline ignored*/ ;
++<string_rules>\\\r?\n			/* Escaped newline ignored*/ ;
+ 
+-/* End of line before terminating double-quotes.*/
+-<string_rules>\n		{ yyerror( isCharLiteral?"Unterminated character literal":"Unterminated string"); BEGIN 0; }
++ /* End of line before terminating double-quotes.*/
++<string_rules>\r?\n		{ yyerror( isCharLiteral?"Unterminated character literal":"Unterminated string"); BEGIN(INITIAL); }
+ 
+-/* End of string reached.*/
++ /* End of string reached.*/
+ <string_rules>\"	{ 
+     if (!isCharLiteral) 
+ 	    {
+-	    *pCh = '\0'; BEGIN(0); strcpy( yylval.Value, buf); return L_STRING_LITERAL;
++	    *pCh = '\0'; BEGIN(INITIAL); strcpy( yylval.Value, buf); return L_STRING_LITERAL;
+ 	    }
+     CHECK_APPEND(*yytext);
+     }
+@@ -129,82 +132,72 @@
+ <string_rules>'		{ 
+     if (isCharLiteral) 
+ 	    {
+-	    *pCh = '\0'; BEGIN(0); strcpy( yylval.Value, buf); return L_CHAR_LITERAL;
++	    *pCh = '\0'; BEGIN(INITIAL); strcpy( yylval.Value, buf); return L_CHAR_LITERAL;
+ 	    }
+     CHECK_APPEND(*yytext);
+     }
+ 
+-/* Anything other than \n is stored.*/
++ /* Anything other than \n is stored.*/
+ <string_rules>.			{ CHECK_APPEND(*yytext); }
+ 
+ 
+-/*******************************************/
+-/* Labels                                  */
+-/*******************************************/
+-<0>{Letter}{AlphanumUscore}*    {	
+-    BEGIN(0);
+-    strcpy( yylval.Value, yytext);
+-    return L_LABEL;
+-    }
+-
+-/*******************************************/
+-/* Numbers                                 */
+-/*******************************************/
+-<0>{Digit}+					{	strcpy( yylval.Value, yytext); return L_NUM_NATURAL; }
+-<0>0x{HexChar}+					{	strcpy( yylval.Value, yytext); return L_NUM_NATURAL; }
+-<0>{Digit}+\.{Digit}+{ExpChar}{Digit}+		{	strcpy( yylval.Value, yytext); return L_NUM_FLOAT;}
+-<0>-{Digit}+\.{Digit}+{ExpChar}{Digit}+		{	strcpy( yylval.Value, yytext); return L_NUM_FLOAT;}
+-<0>{Digit}+\.{Digit}+				{	strcpy( yylval.Value, yytext); return L_NUM_FLOAT;}
+-<0>-{Digit}+\.{Digit}+				{	strcpy( yylval.Value, yytext); return L_NUM_FLOAT;}
+-<0>{Digit}+{ExpChar}{Digit}+			{	strcpy( yylval.Value, yytext); return L_NUM_FLOAT;}
+-<0>-{Digit}+{ExpChar}{Digit}+			{	strcpy( yylval.Value, yytext); return L_NUM_FLOAT;}
+-
+-/*******************************************/
+-/* file_line_directive                     */
+-/*******************************************/
+-<0>^[#][ ]{Digit}+[ ]\"					{	BEGIN( file_line_rules); strcpy( RealLineNumber, yytext+2); }
+-
+-<file_line_rules>\"$					{	BEGIN(0); // # <line> "" means start of base file.
+-											pFileLineHandler->SetBase( InputBaseName, * pCurrentLineNumber);
+-										}
+-										
+-<file_line_rules>{FileNameChar}*\"$		{	BEGIN(0); // # <line> <filename> means start of named base file.
+-											pFileLineHandler->SetInclude( yytext, * pCurrentLineNumber);
+-										}
+-
+-<file_line_rules>{FileNameChar}*\"[ ]1([ ]3){0,1}$	{
+-											BEGIN(0); // # <line> <filename> 1 means start of an included file.
+-											pFileLineHandler->SetInclude( yytext, * pCurrentLineNumber);
+-										}
+-
+-<file_line_rules>{FileNameChar}*\"[ ]2([ ]3){0,1}$	{
+-											BEGIN(0); // # <line> <filename> 2 means end of an included file and now at <line> in <filename>.
+-											pFileLineHandler->PostInclude( yytext, RealLineNumber, * pCurrentLineNumber);
+-										}
+-
+-
++ /*******************************************/
++ /* Labels                                  */
++ /*******************************************/
++<INITIAL>{Letter}{AlphanumUscore}*    return ValueToken(L_LABEL, yytext);
++<name_value>{Letter}{AlphanumUscore}* {
++    BEGIN(INITIAL);
++    return ValueToken(L_LABEL, yytext);
++    }
+ 
+-/*******************************************/
+-/* White space                             */
+-/*******************************************/
+-<0,file_line_rules>[ \t\n]	    ; // skipped
++ /*******************************************/
++ /* Numbers                                 */
++ /*******************************************/
++<INITIAL>{Digit}+					return ValueToken(L_NUM_NATURAL, yytext);
++<INITIAL>0x{HexChar}+					return ValueToken(L_NUM_NATURAL, yytext);
++<INITIAL>{Digit}+\.{Digit}+{ExpChar}{Digit}+		return ValueToken(L_NUM_FLOAT, yytext);
++<INITIAL>-{Digit}+\.{Digit}+{ExpChar}{Digit}+		return ValueToken(L_NUM_FLOAT, yytext);
++<INITIAL>{Digit}+\.{Digit}+				return ValueToken(L_NUM_FLOAT, yytext);
++<INITIAL>-{Digit}+\.{Digit}+				return ValueToken(L_NUM_FLOAT, yytext);
++<INITIAL>{Digit}+{ExpChar}{Digit}+			return ValueToken(L_NUM_FLOAT, yytext);
++<INITIAL>-{Digit}+{ExpChar}{Digit}+			return ValueToken(L_NUM_FLOAT, yytext);
++
++ /*******************************************/
++ /* file_line_directive                     */
++ /*******************************************/
++<INITIAL,name_value>^#[ \t]+{Digit}+[ \t]+\"[^\"\r\n]*\"([ \t]+{Digit}+)*[ \t]*\r? {
++    char* number = yytext + 1;
++    char* filename = strchr(number, '"') + 1;
++    const int sourceLine = atoi(number);
++    if (*filename == '"')
++        pFileLineHandler->SetBase(InputBaseName, yylineno - sourceLine + 1);
++    else
++        pFileLineHandler->SetInclude(filename, yylineno - sourceLine + 1);
++    }
+ 
+-<0,file_line_rules>"//"		    { BEGIN(cpp_comment); }
+-<cpp_comment>\n			    { BEGIN(0); }
++<INITIAL,name_value>[ \t\r\n]      ;
++<INITIAL,name_value>"//" { beforeComment = YY_START; BEGIN(cpp_comment); }
++<cpp_comment>\n			    { BEGIN(beforeComment); }
+ <cpp_comment>.			    ; // skipped
+ 
+-<0,file_line_rules>"/*"		    { BEGIN(c_comment); }
+-<c_comment>"*/"			    { BEGIN(0); }
++<INITIAL,name_value>"/*" { beforeComment = YY_START; BEGIN(c_comment); }
++<c_comment>"*/"			    { BEGIN(beforeComment); }
+ <c_comment>\n			    ; // skipped
+ <c_comment>.			    ; // skipped
+ 
+-/*******************************************/
+-/* Special single characters               */
+-/*******************************************/
+-<0>[.{};=\[\],()+\-*/|<>]		return * yytext;
++ /*******************************************/
++ /* Special single characters               */
++ /*******************************************/
++<INITIAL>[.{};=\[\],()+\-*/|<>]		return * yytext;
+ 
+ 
+-/*******************************************/
+-/* Everything else cannot be recognised    */
+-/*******************************************/
+-.                       { yyerror("*** Unknown character '%c' (value 0x%x) ", *yytext, *yytext);}
++ /*******************************************/
++ /* Everything else cannot be recognised    */
++ /*******************************************/
++<name_value>.          { BEGIN(INITIAL); yyless(0); }
++<INITIAL>.              { yyerror("*** Unknown character '%c' (value 0x%x) ", *yytext, *yytext);}
++
++<string_rules,c_comment><<EOF>> {
++    yyerror("unterminated string, character literal or comment");
++    return 0;
++    }
+--- sdk2unix-1.9/helpers/rcomp-7.0.1/src/rcomp.y
++++ sdk2unix-1.9/helpers/rcomp-7.0.1/src/rcomp.y
+@@ -7,11 +7,10 @@
+ 
+ #include <assert.h>
+ #include <ctype.h>
++#include <cstring>
+ #include <fstream>
+ #include "resource.h"
+ #include "rcstack.h"
+-#include "rcompl.hpp"
+-#include "rcomp.hpp"
+ #include "datatype.h"
+ #include "mem.h"
+ #include "rcbinstr.h"
+@@ -19,6 +18,7 @@
+ #include "linkarra.h"
+ #include "numval.h"
+ #include "rcscan.h"
++#include "fileline.h"
+ #include "errorhan.h"
+ #include "fileacc.h"
+ #include "version.h"
+@@ -69,9 +69,18 @@
+ 
+ %}
+ 
++%code requires {
++class StructItem;
++class SimpleStructItem;
++class ArrayStructItem;
++class StructArrayStructItem;
++class StringArray;
++}
++
++%debug
+ %token <Id> L_STRUCT L_RESOURCE L_NAME L_OFFSET L_SYSTEM L_GLOBAL L_LOCAL L_CHARACTER_SET
+ %token <Id> L_BUF L_WORD L_BYTE L_LONG L_DOUBLE L_TEXT L_LTEXT L_LINK L_LLINK L_SRLINK
+-%token <Id> L_BUF8, L_TEXT8, L_LTEXT8, L_BUF16, L_TEXT16, L_LTEXT16
++%token <Id> L_BUF8 L_TEXT8 L_LTEXT8 L_BUF16 L_TEXT16 L_LTEXT16
+ %token <Value> L_LABEL L_NUM_NATURAL L_NUM_FLOAT L_NATURAL_EXPR L_ENUM
+ %token <Value> L_LEN
+ %token <Value> L_CHAR_LITERAL L_STRING_LITERAL
+@@ -383,7 +392,7 @@
+ ;
+ resource-item-list:
+ 	resource-item-list resource-item ';'{	if(verbose) {	MOFF;std::cout << "resource-item-list" << std::endl;MON;}}
+-|	resource-item-list error ';'		{	yyerrok(); yyclearin(); }
++|	resource-item-list error ';'		{	yyerrok; yyclearin; }
+ |	/* Nothing */
+ ;
+ resource-item:
+@@ -508,13 +517,13 @@
+ 		REGISTER_LINE;
+ 		ErrorHandler::OutputErrorLine("Warning: Ignoring trailing characters in character literal");
+ 		}
+-	    _ltoa(first,$$,10);
++	    snprintf($$, sizeof($$), "%hu", first);
+ 	    }
+ |	L_LABEL 
+ 	    {
+ 	    if (pG->EnumValues.IsStored($1))
+ 			{
+-			_ltoa(pG->EnumValues.FindId($1),$$,10);
++			snprintf($$, sizeof($$), "%lu", pG->EnumValues.FindId($1));
+ 			}
+ 		else
+ 			{
+@@ -823,26 +832,20 @@
+ 	pResourceNameIds = & (pG->ResourceNameIds);
+ 	pLinks = & (pG->Links);
+ 
+-	rcscan * pScan = new rcscan(pG->FileLineHandler, aFile);
+-	yy_parse * pParse = new yy_parse(1000);
+-
+-	if (pScan==NULL || pParse==NULL)
+-		return -4;	// KErrNoMemory;
+-
+-	pParse->yydebug = aYYDebug;
+-	pCurrentLineNumber = & pScan->yylineno;
+-	
+-	int ReturnValue = pParse->yyparse(pScan);
+-
+-	int bScanErrorFound = pScan->ErrorWasFound();
++	extern bool ScanErrorFound;
++	ScanErrorFound = false;
++	yyin = aFile;
++	yydebug = aYYDebug;
++	yylineno = 1;
++	pCurrentLineNumber = &yylineno;
+ 
+-	delete pScan;
+-	delete pParse;
++	const int ReturnValue = yyparse();
++	yylex_destroy();
+ 
+ 	if(ReturnValue != 0)
+ 		return ReturnValue;
+ 	
+-	if(bScanErrorFound)
++	if(ScanErrorFound)
+ 		return 1;
+ 	
+ 	return 0;	// successful parse - parse tree now in the pG data structure
+--- sdk2unix-1.9/helpers/rcomp-7.0.1/src/rcostrm.cpp
++++ sdk2unix-1.9/helpers/rcomp-7.0.1/src/rcostrm.cpp
+@@ -4,16 +4,15 @@
+ //
+ 
+ #include <assert.h>
++#include <cstring>
+ #include "structst.h"
+ #include "resource.h"
+ #include "datatype.h"
+-#include "rcompl.hpp"
+-#include "rcomp.hpp"
++#include "tokens.h"
+ #include "numval.h"
+ #include "mem.h"
+ #include "linkarra.h"
+ #include "errorhan.h"
+-#include "unicode_compressor.h"
+ 
+ 
+ extern int verbose;
+@@ -237,25 +236,17 @@
+ 	return os;
+ 	}
+ 
+-void StreamOutCompressingIfReducesSize(ResourceDataStream& aStream, const unsigned short* aUncompressedUnicodeBuffer, int aUncompressedUnicodeLength)
++// ER5 stores packed, uncompressed UTF-16LE, including at odd offsets.
++static void StreamOutUnicode(ResourceDataStream& stream, const unsigned short* text, int length)
+ 	{
+-	const int uncompressedUnicodeSizeInBytes = aUncompressedUnicodeLength*2;
+-	unsigned char* const compressedUnicodeBuffer = new unsigned char[uncompressedUnicodeSizeInBytes];
+-	assert(compressedUnicodeBuffer != NULL);
+-	int compressedUnicodeSizeInBytes;
+-	CompressUnicode(compressedUnicodeBuffer, compressedUnicodeSizeInBytes, uncompressedUnicodeSizeInBytes, aUncompressedUnicodeBuffer, aUncompressedUnicodeLength);
+-	if (compressedUnicodeSizeInBytes < uncompressedUnicodeSizeInBytes)
++	for (int i = 0; i < length; ++i)
+ 		{
+-		aStream.StartOfCompressedUnicodeRun(uncompressedUnicodeSizeInBytes, (const unsigned char*)aUncompressedUnicodeBuffer);
+-		aStream.StreamIn(compressedUnicodeBuffer, compressedUnicodeSizeInBytes);
+-		aStream.EndOfCompressedUnicodeRun();
++		const unsigned char codeUnit[] = {
++			static_cast<unsigned char>(text[i]),
++			static_cast<unsigned char>(text[i] >> 8)
++		};
++		stream.StreamIn(codeUnit, sizeof(codeUnit));
+ 		}
+-	else if (uncompressedUnicodeSizeInBytes>0)
+-		{
+-		aStream.TwoByteAlignmentPoint();
+-		aStream.StreamIn((const unsigned char*)aUncompressedUnicodeBuffer, uncompressedUnicodeSizeInBytes);
+-		}
+-	delete [] compressedUnicodeBuffer;
+ 	}
+ 
+ // ResourceItem based RCBinaryStream functions
+@@ -322,7 +313,7 @@
+ 
+ 			// write out the buffer as a stream of octets.
+ 
+-			StreamOutCompressingIfReducesSize(aStream, output_buffer, output_count);
++			StreamOutUnicode(aStream, output_buffer, output_count);
+ 
+             delete [] output_buffer;
+ 
+@@ -346,7 +337,7 @@
+ 
+             // write out the buffer as a stream of octets.
+ 
+-	    		StreamOutCompressingIfReducesSize(aStream, output_buffer, output_count);
++	    		StreamOutUnicode(aStream, output_buffer, output_count);
+ 
+             delete [] output_buffer;
+ 
+@@ -375,7 +366,7 @@
+ 
+             // write out the buffer as a stream of octets.
+ 
+-	    		StreamOutCompressingIfReducesSize(aStream, output_buffer, output_count);
++	    		StreamOutUnicode(aStream, output_buffer, output_count);
+ 
+             delete [] output_buffer;
+ 
+--- sdk2unix-1.9/helpers/rcomp-7.0.1/src/rcscan.cpp
++++ sdk2unix-1.9/helpers/rcomp-7.0.1/src/rcscan.cpp
+@@ -3,51 +3,28 @@
+ // Copyright (c) 1997-1999 Symbian Ltd.  All rights reserved.
+ //
+ 
+-#include <assert.h>
+-#include "rcompl.hpp"
+-#include "rcscan.h"
+-#include "errorhan.h"
++#include <cstdarg>
++#include <cstdio>
++#include "astring.h"
++#include "fileline.h"
+ #include "mem.h"
+-#include <stdarg.h>  // for va_... used by yyerror
+-#include <stdio.h>   // for vsprintf... used by yerror
++#include "rcscan.h"
+ 
++extern FileLineManager* pFileLineHandler;
++bool ScanErrorFound;
+ 
+-rcscan::rcscan(const FileLineManager& aFileLineHandlerToSet,FILE* aSourceFile):
+-	yy_scan(300),
+-	iErrorFound(0),
+-	iFileLineHandler(aFileLineHandlerToSet)
++void yyerror(const char* format, ...)
+ 	{
+-	setinput(aSourceFile);
+-	}
+-
+-rcscan& rcscan::operator=(const rcscan& /*scan*/)
+-	{
+-	assert(0);
+-	return *this;
+-	}
+-
+-void rcscan::yyerror(const char* aCharPtr,...)
+-	{
+-	if(yylineno)
+-		{
+-		MOFF;
+-		std::cerr << iFileLineHandler.GetCurrentFile() << "(";
+-		std::cerr << iFileLineHandler.GetErrorLine(yylineno) << ") : ";
+-		MON;
+-		}
+-
+-    // Format a string that can be sent via the iostream mechanism
+-    va_list va;
+-    char buffer[128];
+-    va_start(va,aCharPtr);
+-    vsprintf(buffer, aCharPtr, va );
+-    va_end(va);
+-
++	MOFF;
++	const String file = pFileLineHandler->GetCurrentFile();
++	std::cerr << file << "(" << pFileLineHandler->GetErrorLine(yylineno) << ") : ";
++	MON;
++
++	va_list args;
++	va_start(args, format);
++	char buffer[128];
++	vsnprintf(buffer, sizeof(buffer), format, args);
++	va_end(args);
+ 	std::cerr << buffer << std::endl;
+-	iErrorFound = 1;
+-	}
+-
+-int rcscan::ErrorWasFound() const
+-	{
+-	return iErrorFound;
++	ScanErrorFound = true;
+ 	}
