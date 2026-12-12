@@ -1,71 +1,107 @@
-This is the PSION EPOC/Symbian R5 C++ SDK, adapted to work under modern (2021) 64 bit Linux.
+PSION EPOC R5 C++ SDK for Linux
+=============================
+
+This adapts the original PSION EPOC/Symbian R5 C++ SDK to build ARM software
+on Linux. The compiler still targets the ER5 ARM PE and E32 image formats.
 
 Installation
 ------------
-You need the following dependencies:
 
-make gcc-multilib g++-multilib flex bison zlib1g-dev wine32
+Verified on Debian 13.8 (amd64) with GCC 14.2, GNU make 4.4, Flex 2.6.4
+and Bison 3.8. The kernel needs support for running 32-bit x86 executables.
 
-On ubuntu just run:
+  sudo apt install build-essential gcc-multilib g++-multilib flex bison \
+      zlib1g-dev unzip patch perl python3
 
-  sudo apt install build-essential gcc-multilib g++-multilib flex bison zlib1g-dev wine32
+From the checkout, install into the checkout or into a separate directory.
 
-Then clone the repository:
+  ./install/install.sh
+  # Or, for a separate installation:
+  JOBS=8 ./install/install.sh /tmp/er5-sdk
 
-  git clone https://github.com/static-void/psion_cpp_sdk_linux.git
+Use a fresh installation directory with a path containing letters, digits,
+underscores, periods, hyphens and slashes. The SDK, compiler sources and
+historical patches come from this repository. The installer works offline,
+requires no Wine setup, and writes its log to .epoc-build/install.log in
+the installation directory. JOBS controls the parallel portion of the host
+build. The legacy GCC build runs serially because its makefile can compile
+before generated headers exist.
 
-Change to the install directory:
+install/clean.sh accepts the same optional directory and removes the SDK,
+toolchain and build log there, including edits inside the installed SDK.
 
-  cd psion_cpp_sdk_linux/install
+Building an ARM example
+-----------------------
 
-And run the install script:
-
-  ./install.sh
-
-It takes about two or three minutes to compile and generate everything on my machine.
-
-Use
----
-Change to the directory where the SDK was installed:
-
-  cd psion_cpp_sdk_linux
-
-Load up environment variables to make everything work:
+In Bash, source the installed environment file. Use its absolute path for
+a separate installation.
 
   source ./start_epoc_sdk.sh
-
-Now you can build some example programs:
-
-  cd epoc_cpp_sdk/epoc32ex/cone/
+  cd "$EPOCROOT/epoc32ex/cone"
   makmake cosmiley marm
   make -f cosmiley.marm rel
 
-The above uses makmake on the project file cosmiley.mmp, in the cone example
-directory, to generate a makefile, then builds the example with make. "marm"
-specifies that you want to build for an actual psion instead of the EPOC "wins"
-emulator. Building for wins (with "mwins") may work if you have Visual Studio 
-6.0 installed with wine, but has not yet been attempted.
+The ARM release directory is $EPOCROOT/epoc32/release/marm/rel. Cosmiley
+builds cosmiley.app, cosmiley.rsc, an import library and a link map. For
+device installation, the app and resource go in System/Apps/Cosmiley.
+Device execution remains unverified.
 
-After running the above example you get cosmiley.app, cosmiley.lib,
-cosmiley.rsc and cosmiley.map in
-psion_cpp_sdk_linux/epoc_cpp_sdk/epoc32/release/marm/rel/.  If you copy
-cosmiley.app, cosmiley.lib and cosmiley.rsc to a psion System/Apps/Cosmiley
-directory you will be able to run the example.
+The generated ARM makefile uses native rcomp, petran and bmconv. Run its
+recipes serially. ARM_KEEP_PE=1 retains the intermediate PE for inspection.
+ARM_RCOMP, ARM_PETRAN and ARM_RCPPFLAGS let you select alternate converters.
+For example, with an initialized Wine prefix:
 
-The wins emulator also works under wine, just run:
+  make -B -f cosmiley.marm rel ARM_RCPPFLAGS=-P \
+      ARM_RCOMP="wine $EPOCROOT/epoc32/tools/rcomp.exe" \
+      ARM_PETRAN="wine $EPOCROOT/epoc32/tools/petran.exe"
 
-  epoc_cpp_sdk/epoc32/tools/startemul.sh
+Regression checks and example results
+-------------------------------------
 
-The emulator does not work at different resolutions, likely due to missing
-registry entries, but this still needs further investigation. Note that the
-wins emulator does not actually emulate a psion, instead it runs an EPOC
-API layer on top of x86 windows. It can only run EPOC applications explicitly
-compiled for the wins target, and most psion software is not available for
-wins. It may be better to bundle WindEmu [1] with the SDK, which emulates a
-real 5mx, and thus makes the wins compilation target redundant. With some
-modification it may even be possible to add a gdbserver to WindEmu, which
-might allow real debugging to be done, albeit bare metal only, since gdb
-has no idea about the EPOC threading model etc.
+From the checkout, with the SDK environment loaded:
+
+  python3 tests/regression.py
+  python3 tests/build-examples.py /tmp/er5-example-results
+
+The first command checks resources against hashes captured from the Windows
+rcomp, checks E32 images against the archived sdk2unix reference files, and
+builds and links a new ARM PE against a generated import library. The second
+builds the MMP projects in a copy of the SDK and saves the project results
+and individual logs. The Debian 13 run built 219 of 220 projects,
+including every project under epoc32ex. See docs/validation.md and
+docs/marm-rel.tsv for the results and the remaining Boss OPX failure.
+
+The original 32-bit Windows tools run under Wine 10 on Debian 13. To rerun
+the comparisons against them, install Wine with 32-bit support and use a
+dedicated prefix:
+
+  sudo dpkg --add-architecture i386
+  sudo apt update
+  sudo apt install wine wine32:i386
+  export WINEPREFIX="$HOME/.wine-er5"
+  export WINEARCH=win32
+  wineboot -u
+  python3 tests/regression.py --wine
+
+Known limitations
+-----------------
+
+* The hardware target tested here is the MARM build and image format.
+  The shipped ARM import libraries are for the rel and deb configurations.
+  UTF-16 resources are covered by the compiler tests. Complete Unicode ARM
+  builds require compatible Unicode CRT objects and import libraries.
+* The original AIF writer and several legacy utilities still use Wine.
+  The Word build exercises native bmconv. The reference tests cover
+  resource compilation, linking and E32 translation.
+* The WINS emulator was reported working under Wine in the original port.
+  It runs an EPOC API layer on x86 and requires applications built for WINS.
+  WINS application compilation with Visual Studio 6 under Wine and changes
+  to emulator resolution remain unverified. The GnuPoc launcher at
+  $EPOCROOT/epoc32/tools/startemul.sh recreates the emulated C: drive.
+  WindEmu [1] was identified as a possible route for emulating the Series
+  5mx itself.
+* Some SDK projects depend on generated assets, particular tutorial DLLs,
+  or components the archive does not supply. See the validation report.
 
 Background
 ----------
@@ -84,39 +120,27 @@ The SDK consists of three parts:
 The C++ SDK originally relied on an ancient GCC 2.9. However thanks to a team
 at the University of Szeged [4] a version of GCC 3.0 was also available, with
 improved performance over the original gcc. With a lot of patching this
-version now compiles and runs just fine on a modern Linux. The changes required
+version builds on contemporary x86 Linux. The changes required
 are based on patches from Jake Hamby (of GnuPoc), fixes for building old gccs
 on modern systems, taken from an archive of Trevor Pound's blog [5], a backport
-of the _bfd_ar_spacepad fixes to binutils [6], and various other misc changes
-that were required. The install script also lies to the gcc configure script
-and tells it its building on an i386, otherwise it falls over pretty early on
-(it doesn't know about the existence of x86-64).
+of the _bfd_ar_spacepad fixes to binutils [6], and other compatibility
+fixes. The installer configures this toolchain for an i386 host and
+builds its host binaries in 32-bit mode on amd64.
 
-For the headers and example programs the gnupoc approach of renaming all files
-to lower case is taken, but the install script takes the additonal step of
-changing all #include "XXX.H" directives etc in the example code to lower case
-as well, otherwise this has to be done manually each time an example fails to
-build. The script also fixes some of ancient non-ISO C++ found in the example
-programs, for example const variables declared with no type are converted to
-#defines, and missing return types are added for overides of infix relational
-operators.
+For the headers and example programs, the GnuPoc approach of lowercasing
+archived filenames is retained. The installer also normalizes include paths
+and the filename arguments to bundled MMP directives, and adds missing types
+to old implicit-int C++ declarations. GnuPoc's Perl makmake generates GNU
+makefiles for MARM. This repository keeps its earlier Perl and Wine patches
+and adds native converter recipes for ARM.
 
-GnuPoc has done a pretty good job of converting the perl based makmake tool of
-the windows SDK to work on Linux, so that makmake generates real gmake
-makefiles from the SDK .mmp project files. It mostly required only minor fixes
-due to changes in modern wine and perl. The windows version of the resource
-compiler, rcomp, just plain hates unix paths, so as a workaround makmake has
-been modified to use sed in the generated makefiles to remove unnecessary unix
-paths left by the C pre-processor before running rcomp.
-
-sdk2unix provides Linux versions of most of the tools like rcomp and petran,
-and although these have all been patched and now build under x64, at least rcomp
-does not actually produce working output (though the others have not been
-tested). rcomp turns out to be based on some unobtainium closed source lex and
-yacc ("MKS lex & yacc"), so although modifying it to support unix paths looks
-easy enough, there is no way to compile the modified lexer. Converting it to use
-flex and bison also looks non-trivial, so instead the windows version is used
-via wine, which works fine in combination with the sed hack to remove unix paths.
+sdk2unix provides the native resource compiler, executable converter and
+other tools, including the ports by Alfred E. Heggestad. The previous port
+built the native rcomp but used the Windows executable under Wine for ARM
+resources. It also removed preprocessor line markers to work around Windows
+path handling. Native rcomp now generates its scanner and parser with Flex
+and Bison from the historical MKS lexer and yacc sources, writes ER5
+resources, and accepts the line markers directly.
 
 [1] https://github.com/Treeki/WindEmu
 [2] http://gnupoc.sourceforge.net/
@@ -124,4 +148,3 @@ via wine, which works fine in combination with the sed hack to remove unix paths
 [4] http://www.inf.u-szeged.hu/projectdirs/symbian-gcc/dload.php
 [5] https://web.archive.org/web/20120516030400/https://www.trevorpounds.com/blog/?p=111
 [6] https://sourceware.org/legacy-ml/binutils/2005-03/msg00180.html
-
