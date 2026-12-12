@@ -1,0 +1,246 @@
+--- tools/cl_arm.pm
++++ tools/cl_arm.pm
+@@ -141,6 +141,11 @@
+ 		"# in the hope that someone will find this useful\n",
+ 		"# \n",
+ 		"ERASE = rm -f\n",
++		"ARM_RCOMP ?= rcomp\n",
++		"ARM_PETRAN ?= petran\n",
++		"ARM_RCPPFLAGS ?=\n",
++		"ARM_KEEP_PE ?=\n",
++		".DELETE_ON_ERROR:\n",
+ 		"\n",
+ 		"# EPOC DEFINITIONS\n",
+ 		"\n"
+@@ -518,43 +523,20 @@
+ 			"\n"
+ 		);
+ 
+-		if ($GenTrgType=~/^DLL$/o || $TrgType=~/^EXEDLL$/o) {
+-			&main::Output(
+-				"\tarm-pe-dlltool --as=arm-pe-as --output-def \$(EPOCBLD",$Bld,")\/",$BaseTrg,$DefBaseExt,".tmp.def \$(OBJECTS",$Bld,") \n",
+-				"\tperl -S deftool.pl "
++		my $ArmDef = $DefFile || "\$(EPOCBLD$Bld)/$BaseTrg$DefBaseExt.def";
++		if (!$DefFile && $GenTrgType eq 'DLL') {
++			my $TemporaryDef = "\$(EPOCBLD$Bld)/$BaseTrg$DefBaseExt.tmp.def";
++			my %Factory = (
++				APP => 'NewApplication__Fv',
++				FSY => 'CreateFileSystem',
++				LDD => 'CreateLogicalDevice__Fv',
++				PDD => 'CreatePhysicalDevice__Fv',
+ 			);
+-			&main::Output( # Added by AEH
+-				"\$(EPOCBLD",$Bld,")\/",$BaseTrg,$DefBaseExt,".tmp.def > ",
+-				"\$(EPOCBLD",$Bld,")\/",$BaseTrg,$DefBaseExt,".def \n"
++			my $Entry = $Factory{$TrgType} ? " $Factory{$TrgType}" : '';
++			&main::Output(
++				"\tarm-pe-dlltool --as=arm-pe-as --output-def $TemporaryDef \$(OBJECTS$Bld)\n",
++				"\tperl -S deftool.pl $TemporaryDef$Entry > $ArmDef\n"
+ 			);
+-#			if ($DefFile) {
+-#				&main::Output(
+-#					" -z \"$DefFile\""
+-##				);
+-#			}
+-#			elsif ($TrgType=~/^APP$/o) {
+-#				&main::Output(
+-#					' -1 NewApplication__Fv'
+-#				);
+-#			}
+-#			elsif ($TrgType=~/^FSY$/o) {
+-#				&main::Output(
+-#					' -1 CreateFileSystem'
+-#				);
+-#			}
+-#			elsif ($TrgType=~/^LDD$/o) {
+-#				&main::Output(
+-#					' -1 CreateLogicalDevice__Fv'
+-#				);
+-#			}
+-#			elsif ($TrgType=~/^PDD$/o) {
+-#				&main::Output(
+-#					' -1 CreatePhysicalDevice__Fv'
+-#				);
+-#			}
+-#			&main::Output(
+-#				" \"\$(EPOCBLD",$Bld,")\/",$BaseTrg,$DefBaseExt,".def\"\"\n"
+-#			);
+ 		}
+ 
+ 		&main::Output(
+@@ -596,7 +578,7 @@
+ 		if ($GenTrgType=~/^DLL$/o || ($TrgType=~/^EXEDLL$/o && $DefFile)) {
+ 			&main::Output(
+ 				"--output-lib \$(EPOCTRG",$Bld,")\/",$BaseTrg,".lib \\\n",
+-				"\t\t--def \$(EPOCBLD",$Bld,")\/",$BaseTrg,$DefBaseExt,".def \\\n",
++				"\t\t--def $ArmDef \\\n",
+ 				"\t\t--dllname ",$LinkAs," \\\n",
+ 				"\t\t"
+ 			);
+@@ -650,7 +632,7 @@
+ 		}
+ 
+ 		&main::Output(
+-			"\twine \$(EPOCROOT)/epoc32/tools/petran.exe \$(EPOCBLD",$Bld,")\/",$Trg," \$\@ \\\n",
++			"\t\$(ARM_PETRAN) \$(EPOCBLD",$Bld,")\/",$Trg," \$\@ \\\n",
+ 			"\t\t"
+ 		);
+ 		if (&main::AllowDllData) {
+@@ -701,7 +683,7 @@
+ 		);
+ 		&main::Output(
+ 			"\trm -f \"",$BaseTrg,".exp\"\n", # note - exp created in current dir coz dlltool can't handle the path
+-			"\trm -f \"\$(EPOCBLD",$Bld,")\/",$Trg,"\"\n",
++			"\t\@if [ -z \"\$(ARM_KEEP_PE)\" ]; then rm -f \"\$(EPOCBLD",$Bld,")\/",$Trg,"\"; fi\n",
+ 			"\n"
+ 		);
+ 	}
+@@ -852,7 +834,7 @@
+ 	foreach $Lang (@LangList) {
+ 		&main::Output(
+ 			"\$(EPOCTRG",$Bld,")\/",$BaseResrc,".r",$Lang,": $RTWSubPrj",$Resrc," \$(DEPEND_$Resrc)\n",
+-			"\tarm-pe-cpp -I $RTWSubPrj \$(INCDIR) -D",$BaseLangMacro,$Lang
++			"\tarm-pe-cpp \$(ARM_RCPPFLAGS) -I $RTWSubPrj \$(INCDIR) -D",$BaseLangMacro,$Lang
+ 		);
+ 		if ($Bld=~/^U/o) {
+ 			&main::Output(
+@@ -861,8 +843,7 @@
+ 		}
+ 		&main::Output(
+ 			" < $RTWSubPrj",$Resrc," > ",$BaseResrc,".rpp\n",
+-			"\tsed -i '/# [0-9]\\+ .\\+/d' ",$BaseResrc,".rpp\n",
+-			"\twine \$(EPOCROOT)/epoc32/tools/rcomp.exe"
++			"\t\$(ARM_RCOMP)"
+ 		);
+ 		if ($Bld=~/^U/o) {
+ 			&main::Output(
+--- tools/deftool.pl
++++ tools/deftool.pl
+@@ -1,55 +1,40 @@
+ #!/usr/bin/perl
+ #
+-# deftool.pl
+-#
+-# removes exported function of def files, replacing
+-# it by NONAME. Replacement for DEFTOOL.EXE, part
+-# of EPOC32 Toolchain
+-#
+-# in:   verifyEndianess__9emuEngine @ 8 ; emuEngine::verifyEndianess(void)
+-# out:  verifyEndianess__9emuEngine @ 8 NONAME
+-#
+-
+-if ($#ARGV != 0)
+-  {
+-    printf STDERR "usage:  deftool.pl <file> \n";
+-    exit( 1);
+-  }
+-
+-$fileIn  = $ARGV[0];
+-
+-#print "fileIn:  $fileIn  \n";
+-
+-open IN, $fileIn or die "file '$fileIn' not found\n";          # open the input file for reading
+-#open OUT, ">$fileTmp" or die "file '$fileTmp' not created\n";  # create and open the temp file
+-
+-while (<IN>)             # parse through the files, replace \r\n by \n
+-  {
+-  $_ =~ s/^* \; / NONAME \; /o; # swap two first words
+-  
+-#    $MakeFileExt=~s/^([^\.].*)$/\.$1/o;   # give the makefile extension a dot if it hasn't got one 
+-
+-#s/^([^ ]*) *([^ ]*)/$2 $1/; # swap two first words
+-
+-#  $_ =~ s/^([^ \; ].*)/$1 NONAME $2/o;
+-#  $_ =~ s/^([^ \; ]*)/alf $1 $2 pap/; # swap two first words
+-#  $_ =~ NONAME;
+-#  $_ =~ s/^([^ \; ]+)/$1 NONAME $2/o;
+-
+-#  $_ =~ s/ \; $/$1 NONAME \; /;
+-#  $_ =~ s/ \; / NONAME \; /;            # <--- This works almost!
+-#    $_ =~ s/@ \d \; /@ $3 NONAME \; /;
+-    print $_;
+-  }
+-
+-close IN;                  # close both filehandles
+-#close OUT;
+-
+-#unlink($fileIn) or die "could not unlink file $fileIn \n";           # delete the original file
+-
+-#rename $fileTmp, $fileIn or die "could not rename $fileTmp -> $fileIn \n";  # rename OLDNAME, NEWNAME; back to where it was
+-#chmod 0755, $fileIn;
++# deftool.pl - assign ARM exports by ordinal, as DEFTOOL.EXE does.
+ 
+-#unlink "*__tmp__*" or rmdir "*__tmp__*" or die "?";
++use strict;
++use warnings;
+ 
+-# EOF - dos2unix.pl
++@ARGV == 1 || @ARGV == 2 or die "Usage: deftool.pl input.def [factory-symbol]\n";
++my ($file, $factory) = @ARGV;
++open my $input, '<', $file or die "$file: $!\n";
++my @lines = <$input>;
++close $input or die "$file: $!\n";
++
++my $factory_ordinal;
++if (defined $factory) {
++    foreach my $line (@lines) {
++        if ($line =~ /^\s*\Q$factory\E\s+\@\s*(\d+)\b/) {
++            $factory_ordinal = $1;
++            last;
++        }
++    }
++    defined $factory_ordinal or die "$file: no export for $factory\n";
++}
++
++foreach my $line (@lines) {
++    # dlltool expects NONAME directly after the ordinal, before DATA or R3UNUSED.
++    if ($line =~ /^(\s*[^\s;]+(?:\s*=\s*\S+)?\s+\@\s*)(\d+)\b(.*)$/) {
++        my ($prefix, $ordinal, $suffix) = ($1, $2, $3);
++        if (defined $factory_ordinal) {
++            if ($ordinal == $factory_ordinal) {
++                $ordinal = 1;
++            } elsif ($ordinal == 1) {
++                $ordinal = $factory_ordinal;
++            }
++        }
++        $suffix =~ s/^\s+NONAME\b//;
++        $line = "$prefix$ordinal NONAME$suffix\n";
++    }
++    print $line;
++}
+--- tools/makmake.pl
++++ tools/makmake.pl
+@@ -204,18 +204,18 @@
+ 		if ($TrgType=~/^EXEDLL$/o) {
+ 			if ($PlatProcType=~/^SINGLE$/o) {
+ 				$GenTrgType='DLL';
+-				if (&Path_Split('Ext',$Trg)=~/^(.EXE|)$/o) {
++				if (&Path_Split('Ext',$Trg)=~/^(\.EXE|)$/io) {
+ 					$Trg=&Path_Split('Base',$Trg).'.DLL';
+ 				}
+-				if (&Path_Split('Ext',$LinkAs)=~/^(.EXE|)$/o) {
++				if (&Path_Split('Ext',$LinkAs)=~/^(\.EXE|)$/io) {
+ 					$LinkAs=&Path_Split('Base',$LinkAs).'.DLL';
+ 				}
+ 				last GENTRGTYPE;
+ 			}
+ 			if ($PlatProcType=~/^MULTI$/o) {
+ 				$GenTrgType='EXE';
+-				$Trg=&Path_Split('Base',$Trg).'.EXE';
+-				$LinkAs=&Path_Split('Base',$Trg).'.EXE';
++				$Trg=&Path_Split('Base',$Trg).'.exe';
++				$LinkAs=&Path_Split('Base',$Trg).'.exe';
+ 				last GENTRGTYPE;
+ 			}
+ 		}
+--- tools/marm.pm
++++ tools/marm.pm
+@@ -26,7 +26,7 @@
+ }
+ 
+ sub PMGetDefFilePath {
+-	"\/".&main::Prj."\/bmarm\/"; #ALFRED
++	&main::Prj."/bmarm/";
+ }
+ 
+ sub PMGetBldList {

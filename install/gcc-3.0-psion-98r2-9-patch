@@ -1082,3 +1082,29 @@ diff -Naur gcc-3.0-psion-98r2-9-src-orig/src/gcc/cp/method.c gcc-3.0-psion-98r2-
  
  #define obstack_chunk_alloc xmalloc
  #define obstack_chunk_free free
+--- a/src/binutils/dlltool.c
++++ b/src/binutils/dlltool.c
+@@ -610,7 +610,13 @@
+ 
+ static void create_tmps()
+ {
+-#define TMP_FORMAT	"%s\\d%d%c%s"	/* path, letter, pid, tail */
++/* The PE linker sorts import archive members by name.  A host path
++   separator must be stripped consistently from the head, stub and tail. */
++#ifdef _WIN32
++#define TMP_FORMAT "%s\\d%d%c%s"
++#else
++#define TMP_FORMAT "%s/d%d%c%s"
++#endif
+ 
+ 	int pid = getpid();
+ 	char* tmp = getenv("TMP");
+@@ -752,7 +758,7 @@
+      const char *err;
+ {
+   /* xgettext:c-format */
+-  warn (_("Syntax error in def file %s:%d\n"), def_file, linenumber);
++  fatal (_("Syntax error in def file %s:%d"), def_file, linenumber);
+   
+   return 0;
+ }

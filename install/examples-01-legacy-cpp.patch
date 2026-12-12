@@ -1,0 +1,53 @@
+--- epoc32/include/pdrstore.h
++++ epoc32/include/pdrstore.h
+@@ -270,7 +270,7 @@
+ 	IMPORT_C void AddEntryL(const TPoint& aPoint,const TFontUnderline aUnderlineStyle,const TFontStrikethrough aStrikethroughStyle,const TRgb& aColor,const CInfoFont* aFont,const TDesC& aString);
+ 	IMPORT_C TInt NumEntries();
+ 	IMPORT_C CPageTextEntry* operator [] (TInt anIndex);
+-	inline MaxFontHeightInPixels() const {return iMaxFontHeightInPixels;}
++	inline TInt MaxFontHeightInPixels() const {return iMaxFontHeightInPixels;}
+ private:
+ 	TInt iMaxFontHeightInPixels;
+ 	CArrayPtr<TTextFormat>* iTextFormatList;
+--- epoc32/include/ir_sock.h
++++ epoc32/include/ir_sock.h
+@@ -160,7 +160,7 @@
+ 	IMPORT_C const TPtrC16 GetCharString16(TInt anIndex=0) const;
+ 
+ private:
+-	inline IsValidType();
++	inline TBool IsValidType();
+ 	};
+ 
+ class TIASDatabaseEntryV001
+--- boss/eik9/boss.cpp
++++ boss/eik9/boss.cpp
+@@ -366,7 +366,7 @@
+ 	// put in initial values
+ 	RFs fs;
+ 	User::LeaveIfError(fs.Connect()); // Connect to file server session
+-	TFileName searchPath=KSearchPath;
++	TFileName searchPath(KSearchPath());
+ 	iPrintSetup->AddPrinterDriverDirL(searchPath); 
+ 		// provides search path for printer drivers
+ 	// get list of models - causes list to be allocated
+--- apparc/inc/apgicnfl.h
++++ apparc/inc/apgicnfl.h
+@@ -72,7 +72,6 @@
+ protected:
+ 	CApaAppInfoFile();
+ 	void ConstructL();
+-private:
+ 	class TCaptionHeader
+ 		{
+ 	public:
+--- eikon/group/eikon.mmp
++++ eikon/group/eikon.mmp
+@@ -13,6 +13,7 @@
+ userinclude		..\group
+ systeminclude	..\group
+ systemresource	eikon.rss
++systemresource	eikpriv.rss
+ document		eikon.mmp
+ lang			SC
+ 

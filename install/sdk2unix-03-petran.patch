@@ -1,0 +1,70 @@
+--- sdk2unix-1.9/helpers/petran-1.1.0/pefile/pe_imp.cpp
++++ sdk2unix-1.9/helpers/petran-1.1.0/pefile/pe_imp.cpp
+@@ -121,10 +121,10 @@
+ 
+ 	// free mem
+ 	for (i=0; i<nimportdlls; i++)
+-		delete import[i];
+-	delete block;
+-	delete import;
+-	delete name;
++		delete [] import[i];
++	delete [] block;
++	delete [] import;
++	delete [] name;
+ 
+ 	aSize=bytecount;
+ 	*(TInt *)section=bytecount;
+@@ -137,28 +137,34 @@
+ //
+ 	{
+ 
+-	TUint *imports=(TUint *)aPeFile.iSectionData[KImportSection];
+-	TUint n=0;
+-	TUint importoffset=imports[4];
+-	if (!gLittleEndian) ByteSwap(importoffset);
+-	TUint iat=importoffset-aPeFile.iSectionHeader[KImportSection]->VirtualAddress;
+-
+-	while (iat!=va)
++	const IMAGE_SECTION_HEADER& section = *aPeFile.iSectionHeader[KImportSection];
++	const char* data = aPeFile.iSectionData[KImportSection];
++	const TUint words = section.SizeOfRawData / sizeof(TUint);
++	const TUint* imports = reinterpret_cast<const TUint*>(data);
++	TUint n = 0;
++
++	// A relocation must name a nonzero entry in a declared import table.
++	// Walking past the last descriptor used to read arbitrary offsets.
++	const TUint descriptorWords = 5;
++	for (TUint descriptor = 0;
++	     descriptor + descriptorWords <= words && imports[descriptor];
++	     descriptor += descriptorWords)
+ 		{
+-		if (*((TUint *)(aPeFile.iSectionData[KImportSection]+iat))==0)
+-			{
+-			imports+=5;
+-			importoffset=imports[4];
+-			if (!gLittleEndian) ByteSwap(importoffset);
+-			iat=importoffset-aPeFile.iSectionHeader[KImportSection]->VirtualAddress;
+-			}
+-		else
++		TUint rva = imports[descriptor + 4];
++		if (!gLittleEndian)
++			ByteSwap(rva);
++		const TUint offset = rva - section.VirtualAddress;
++		if (offset % sizeof(TUint))
++			break;
++		for (TUint word = offset / sizeof(TUint); word < words && imports[word]; ++word, ++n)
+ 			{
+-			n++;
+-			iat+=4;
++			if (word * sizeof(TUint) == va)
++				return iHeader->iTextSize + n * sizeof(TUint);
+ 			}
+ 		}
+-	return iHeader->iTextSize+n*sizeof(TUint);
++
++	Print(EError, "Relocation at import section offset 0x%x has no import table entry.\n", va);
++	exit(EXIT_FAILURE);
+ 	}
+ 
+ TInt E32ImageFile::NumberOfImports()

@@ -78,8 +78,10 @@ echo "Installing the ER5 SDK into $destination (log: $build/install.log)"
     cd "$build"
     unzip -q -LL "$sources/cpp.zip"
     mv cpp "$sdk"
+    chmod -R u+rwX "$sdk"
     cd "$sdk/epoc32"
     tar xf "$sources/gnupoc.er5.patch.011.tar.gz"
+    find tools -type f \( -name '*.pm' -o -name '*.pl' \) -exec sed -i 's/\r$//' {} +
     patch --batch -p1 -E -d tools < gnupoc.er5.patch.011
     patch --batch -p2 < "$sources/gnupoc.er5.patch.011-patch"
     for changes in "$sources"/gnupoc-*.patch; do
@@ -97,11 +99,17 @@ echo "Installing the ER5 SDK into $destination (log: $build/install.log)"
         -o -name '*.sh' -o -name '*.txt' \) -exec sed -i 's/\r$//' {} +
     find . -type f \( -name '*.c' -o -name '*.cpp' -o -name '*.h' -o -name '*.inl' \
         -o -name '*.hrh' -o -name '*.rss' -o -name '*.rh' -o -name '*.ra' \) \
-        -exec sed -Ei '/^[[:space:]]*#[[:space:]]*include[[:space:]]*["<]/s/(["<])([[:alnum:]_.\/\\-]+)([">])/\1\L\2\E\3/' {} +
+        -exec perl -pi -e '
+            sub sdk_path { my $path = lc shift; $path =~ tr{\\}{/}; return $path; }
+            s{(^\s*#\s*include\s*["<])([^">]+)([">])}{$1 . sdk_path($2) . $3}e;
+        ' {} +
     find . -type f \( -name '*.c' -o -name '*.cpp' -o -name '*.h' \) \
-        -exec sed -Ei -e 's/^const ([a-zA-Z0-9]+)=(.+);/#define \1 \2/' \
+        -exec sed -Ei -e 's/^([[:space:]]*const[[:space:]]+)([A-Za-z_][A-Za-z0-9_]*[[:space:]]*=)/\1int \2/' \
         -e 's/inline operator!=/inline TBool operator !=/' {} +
-    find . -type f -name '*.mmp' -exec sed -Ei 's/([a-zA-Z0-9_]+)\.[Ll][Ii][Bb]/\L\1.lib/g' {} +
+    # Lowercase only path directives in bundled projects. C++ identifiers,
+    # preprocessor macros, and export names retain their original case.
+    find . -type f -name '*.mmp' -exec sed -Ei \
+        's/^([[:space:]]*(project|subproject|source|target|targetpath|resource|systemresource|userinclude|systeminclude|library|staticlibrary|linkas|firstobject|object|deffile|document|aif|bitmap)[[:space:]]+)(.*)$/\1\L\3/I' {} +
     for changes in "$sources"/examples-*.patch; do
         [ -f "$changes" ] || continue
         patch --batch -p0 < "$changes"

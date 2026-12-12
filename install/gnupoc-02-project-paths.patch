@@ -1,0 +1,35 @@
+--- tools/mmp.pm
++++ tools/mmp.pm
+@@ -204,7 +204,9 @@
+ 				$Def{Ext}=&Path_Split('Ext',$_);
+ 				$Def{Path}=&Path_Split('Path',$_);
+ 				if ($Def{Path}) {
+-					$Def{Path}=&Path_MakeAbs($MMPFILE,$Def{Path});
++					$Def{Path}=($Def{Path} =~ m{^/})
++					? "$epocroot$Def{Path}"
++					: &Path_MakeAbs($MMPFILE,$Def{Path});
+ 				}
+ 		print "DefBase: $Def{Base} \n"; #ALFRED
+ 		print "DefPath: $Def{Path} \n"; #ALFRED
+@@ -507,7 +509,9 @@
+ 				my $Accepted;
+ 				CANDLOOP: foreach $Candidate (@$Line) {
+ 					$Candidate=~s-^(.*[^\/])$-$1\/-o;   # ensure path ends with a backslash
+-					$Candidate="$epocroot\/$Candidate";
++					$Candidate=($Candidate =~ m{^/})
++						? "$epocroot$Candidate"
++						: &Path_MakeAbs($MMPFILE,$Candidate);
+ #			       printf "...cand2: $Candidate \n"; #TODO
+ 					foreach $Accepted (@SysIncPaths) {
+ 						if ($Candidate eq $Accepted) {
+@@ -637,7 +641,9 @@
+ 				my $Accepted;
+ 				CANDLOOP: foreach $Candidate (@$Line) {
+ 					$Candidate=~s-^(.*[^\/])$-$1\/-o;   # ensure path ends with a backslash
+-					$Candidate="$epocroot\/$Candidate";
++					$Candidate=($Candidate =~ m{^/})
++						? "$epocroot$Candidate"
++						: &Path_MakeAbs($MMPFILE,$Candidate);
+ #			       printf "...usercand2: $Candidate \n"; #TODO
+ 					foreach $Accepted (@UserIncPaths) {
+ 						if ($Candidate eq $Accepted) {
