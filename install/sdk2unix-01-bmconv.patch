@@ -1,0 +1,11 @@
+--- sdk2unix-1.9/helpers/bmconv-1.1.0-2/src/pbmcomp.cpp
++++ sdk2unix-1.9/helpers/bmconv-1.1.0-2/src/pbmcomp.cpp
+@@ -517,7 +517,7 @@
+ 	char* foundExt = strrchr(aName,'.');
+ 
+ 	char* foundPath = (foundDir > foundUrl) ? foundDir : foundUrl;
+-	char* firstchar = (foundPath > 0) ? foundPath + 1 : aName;
++	char* firstchar = (foundPath != NULL) ? foundPath + 1 : aName;
+ 	char* lastchar = (foundExt > firstchar) ? foundExt : aName+len;
+ 
+ 	static char result[256];
